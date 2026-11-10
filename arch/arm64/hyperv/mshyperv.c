@@ -13,11 +13,20 @@
 #include <linux/acpi.h>
 #include <linux/export.h>
 #include <linux/errno.h>
+#include <linux/kstrtox.h>
 #include <linux/version.h>
 #include <linux/cpuhotplug.h>
 #include <asm/mshyperv.h>
+#include <asm/qspinlock.h>
 
 static bool hyperv_initialized;
+static bool hv_unfair_spinlocks __initdata;
+
+static int __init parse_hv_unfair_spinlocks(char *arg)
+{
+	return kstrtobool(arg, &hv_unfair_spinlocks);
+}
+early_param("hv_unfair_spinlocks", parse_hv_unfair_spinlocks);
 
 int hv_get_hypervisor_version(union hv_hypervisor_version_info *info)
 {
@@ -42,6 +51,11 @@ void __init hyperv_early_init(void)
 
 	if (strncmp((char *)&acpi_gbl_FADT.hypervisor_id, "MsHyperV", 8))
 		return;
+
+	if (hv_unfair_spinlocks)
+		static_branch_enable(&virt_spin_lock_key);
+	pr_info("Hyper-V: using %s spinlocks\n",
+		hv_unfair_spinlocks ? "unfair" : "queued");
 
 	/* Setup the guest ID */
 	guest_id = hv_generate_guest_id(LINUX_VERSION_CODE);
